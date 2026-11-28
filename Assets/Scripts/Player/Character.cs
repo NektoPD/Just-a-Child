@@ -12,6 +12,7 @@ public class Character : MonoBehaviour
     private Rigidbody2D _rigidbody2D;
     private MovementController _movementController;
 
+    public Room CurrentRoom { get; private set; }
     public bool IsTeleporting { get; private set; }
 
     [Inject]
@@ -67,6 +68,11 @@ public class Character : MonoBehaviour
             bool teleported = _roomManager != null
                 ? _roomManager.TryTeleport(this, targetRoom, entryPoint)
                 : ApplyTeleport(entryPoint);
+
+            if (teleported)
+            {
+                CurrentRoom = targetRoom;
+            }
 
             await _screenFader.FadeOutAsync();
             return teleported;

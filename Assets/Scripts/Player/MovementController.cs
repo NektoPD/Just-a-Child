@@ -42,6 +42,7 @@ public class MovementController : MonoBehaviour
             _rigidbody2D.linearVelocity = Vector2.zero;
 
         Moved?.Invoke(0f);
+        MovingChanged?.Invoke(false);
     }
 
     private void DetectMovement(Vector2 input)
