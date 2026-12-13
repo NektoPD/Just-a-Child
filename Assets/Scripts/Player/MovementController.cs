@@ -6,12 +6,14 @@ using UnityEngine.InputSystem;
 public class MovementController : MonoBehaviour
 {
     [SerializeField] private float _speed;
+    [SerializeField, Min(1f)] private float _sprintMultiplier = 1.65f;
 
     private Vector2 _moveDirection;
     private Vector2 _lastInputDirection = Vector2.down;
     private Rigidbody2D _rigidbody2D;
 
     private InputAction _moveAction;
+    private InputAction _sprintAction;
 
     public event Action<float> Moved;
     public event Action<Vector2> DirectionChanged;
@@ -22,6 +24,7 @@ public class MovementController : MonoBehaviour
         _rigidbody2D = GetComponent<Rigidbody2D>();
 
         _moveAction = InputSystem.actions.FindAction("Move");
+        _sprintAction = _moveAction.actionMap.FindAction("Sprint");
     }
 
     private void Update()
@@ -70,7 +73,8 @@ public class MovementController : MonoBehaviour
             return;
         }
 
-        _rigidbody2D.linearVelocity = outputDirection * _speed;
+        float speed = _sprintAction != null && _sprintAction.IsPressed() ? _speed * _sprintMultiplier : _speed;
+        _rigidbody2D.linearVelocity = outputDirection * speed;
         Moved?.Invoke(_rigidbody2D.linearVelocity.magnitude);
         MovingChanged?.Invoke(true);
         DirectionChanged?.Invoke(input);

@@ -13,6 +13,9 @@ namespace Rooms
         [Header("Teleports")]
         [SerializeField] private List<RoomTeleport> _teleports = new List<RoomTeleport>();
 
+        [SerializeField, Min(1)] private int _unlockNight = 1;
+
+        public int UnlockNight => Mathf.Max(1, _unlockNight);
         public int Id => _id;
         public string RoomName => string.IsNullOrWhiteSpace(_roomName) ? name : _roomName;
         public Transform EntryPoint => _entryPoint != null ? _entryPoint : transform;

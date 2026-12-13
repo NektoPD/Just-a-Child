@@ -11,13 +11,13 @@ public class PlayerInstaller : MonoInstaller
 
     public override void InstallBindings()
     {
+        Container.Bind<CinemachineVirtualCamera>().FromInstance(_virtualCamera).AsSingle();
+
         Character player = Container.InstantiatePrefabForComponent<Character>(
             _playerPrefab,
             _playerSpawnPoint.position,
             _playerSpawnPoint.rotation,
             null);
-
-        Container.Bind<CinemachineVirtualCamera>().FromInstance(_virtualCamera).AsSingle();
 
         Container.BindInterfacesTo<CameraFollow>().AsSingle().NonLazy();
 

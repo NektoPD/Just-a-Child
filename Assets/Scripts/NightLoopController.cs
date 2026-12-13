@@ -19,6 +19,13 @@ public sealed class NightLoopController : MonoBehaviour
         [Min(0)] public int MaxAnomalies = 1;
     }
 
+    [Serializable]
+    private sealed class AnomalyPoolEntry
+    {
+        public Anomaly Effect;
+        public bool Enabled = true;
+    }
+
     [SerializeField] private GameFlowController _gameFlow;
     [SerializeField] private Room _inspectionRoom;
     [SerializeField] private Transform _bed;
@@ -26,29 +33,36 @@ public sealed class NightLoopController : MonoBehaviour
     [SerializeField, Min(0f)] private float _markReach = 1.4f;
     [SerializeField] private AnomalyMarkTarget[] _markTargets;
     [Header("Anomaly Selection")]
-    [SerializeField] private Anomaly[] _anomalyPool = Array.Empty<Anomaly>();
+    [SerializeField] private AnomalyPoolEntry[] _anomalyPool = Array.Empty<AnomalyPoolEntry>();
     [SerializeField, Range(0f, 1f)] private float _cleanNightChance = 0.25f;
     [SerializeField] private Night[] _nights;
+    [SerializeField] private bool _skipIntroductionForTesting;
     [SerializeField] private TMP_Text _status;
     [SerializeField] private TMP_Text _prompt;
 
     private readonly List<AnomalyMarkTarget> _marks = new();
     private readonly HashSet<AnomalyMarkTarget> _expected = new();
     private readonly List<Anomaly> _activeAnomalies = new();
+    private readonly HashSet<string> _shownThoughts = new();
     private Character _player;
+    private RoomManager _roomManager;
+    public int NightNumber => _nightIndex + 1;
     private int _nightIndex;
     private int _replacementSlot;
     private bool _visitedRoom;
     private bool _complete;
     private bool _submitting;
     private string _nightMessage;
+    private string _thought;
+    private float _thoughtUntil;
 
     private Night CurrentNight => _nights[_nightIndex];
 
     [Inject]
-    private void Construct(Character player)
+    private void Construct(Character player, RoomManager roomManager)
     {
         _player = player;
+        _roomManager = roomManager;
     }
 
     private void Start()
@@ -60,7 +74,10 @@ public sealed class NightLoopController : MonoBehaviour
         }
 
         _status.outlineWidth = 0.22f;
-        BeginNight(0, null);
+        int firstScoredNight = _skipIntroductionForTesting
+            ? Array.FindIndex(_nights, night => !night.IsIntroduction)
+            : 0;
+        BeginNight(Mathf.Max(0, firstScoredNight), null);
     }
 
     private void Update()
@@ -81,29 +98,33 @@ public sealed class NightLoopController : MonoBehaviour
         Vector2 position = _player.transform.position;
         if ((position - (Vector2)_bed.position).sqrMagnitude <= _bedReach * _bedReach)
         {
-            _prompt.text = GetBedPrompt();
-            if (interact && _visitedRoom)
+            SetPrompt(_visitedRoom ? "E  Sleep" : string.Empty);
+            if (interact)
             {
-                SubmitAsync().Forget();
+                if (_visitedRoom)
+                {
+                    SubmitAsync().Forget();
+                }
+                else
+                {
+                    ShowThought("I should see what made that noise.");
+                }
             }
 
             return;
         }
 
+        RoomTeleport door = FindDoorInReach(position);
         if (CurrentNight.IsIntroduction)
         {
-            _prompt.text = _visitedRoom
-                ? "Look around, then return to bed."
-                : "Left-click near a door to enter.";
+            SetPrompt(door != null ? door.DoorPrompt : string.Empty);
             return;
         }
 
         AnomalyMarkTarget target = FindClosestTarget(position);
         if (target == null)
         {
-            _prompt.text = _visitedRoom
-                ? "Look for changes, then return to bed."
-                : "Left-click near a door to enter.";
+            SetPrompt(door != null ? door.DoorPrompt : string.Empty);
             return;
         }
 
@@ -114,7 +135,9 @@ public sealed class NightLoopController : MonoBehaviour
             _replacementSlot = (_replacementSlot + 1) % _marks.Count;
         }
 
-        _prompt.text = GetMarkPrompt(target, existingSlot, replace);
+        string markPrompt = GetMarkPrompt(target, existingSlot, replace);
+        string doorPrompt = door != null ? door.DoorPrompt : string.Empty;
+        SetPrompt(string.IsNullOrEmpty(doorPrompt) ? markPrompt : $"{doorPrompt}\n{markPrompt}");
         if (interact)
         {
             UpdateMarks(target, existingSlot, replace);
@@ -122,14 +145,51 @@ public sealed class NightLoopController : MonoBehaviour
         }
     }
 
-    private string GetBedPrompt()
+    public RoomTeleport FindDoorInReach(Vector2 position)
     {
-        if (!_visitedRoom)
+        RoomTeleport closest = null;
+        float closestDistance = float.PositiveInfinity;
+        foreach (Room room in _roomManager.Rooms)
         {
-            return "Check the living room first.";
+            if (room == null)
+            {
+                continue;
+            }
+
+            foreach (RoomTeleport door in room.Teleports)
+            {
+                if (door == null || !door.isActiveAndEnabled || !door.PlayerInReach || door.TargetRoom == null)
+                {
+                    continue;
+                }
+
+                float distance = (position - (Vector2)door.transform.position).sqrMagnitude;
+                if (distance < closestDistance)
+                {
+                    closestDistance = distance;
+                    closest = door;
+                }
+            }
         }
 
-        return CurrentNight.IsIntroduction ? "E  Go to sleep" : "E  Sleep and check marks";
+        return closest;
+    }
+
+    public void ShowThought(string thought)
+    {
+        if (!_shownThoughts.Add(thought))
+        {
+            return;
+        }
+
+        _thought = thought;
+        _thoughtUntil = Time.unscaledTime + 2.5f;
+        SetPrompt(string.Empty);
+    }
+
+    private void SetPrompt(string action)
+    {
+        _prompt.text = Time.unscaledTime < _thoughtUntil ? _thought : action;
     }
 
     private AnomalyMarkTarget FindClosestTarget(Vector2 position)
@@ -158,16 +218,16 @@ public sealed class NightLoopController : MonoBehaviour
     {
         if (existingSlot >= 0)
         {
-            return $"E  Remove mark: {target.DisplayName}";
+            return $"E  Forget {target.DisplayName}";
         }
 
         if (!replace)
         {
-            return $"E  Mark {target.DisplayName}";
+            return $"E  Remember {target.DisplayName}";
         }
 
-        string prompt = $"E  Replace slot {_replacementSlot + 1} ({_marks[_replacementSlot].DisplayName}) with {target.DisplayName}";
-        return _marks.Count > 1 ? prompt + "\nTab  Choose slot" : prompt;
+        string prompt = $"E  Replace {_marks[_replacementSlot].DisplayName}";
+        return _marks.Count > 1 ? prompt + "\nTab  Choose another" : prompt;
     }
 
     private void UpdateMarks(AnomalyMarkTarget target, int existingSlot, bool replace)
@@ -204,8 +264,8 @@ public sealed class NightLoopController : MonoBehaviour
             }
 
             int nextNight = correct ? _nightIndex + 1 : 0;
-            string message = introduction ? "Mark changes. Leave normal rooms unmarked."
-                : correct ? "Marks correct." : "Wrong marks. Back to Night 1.";
+            string message = introduction ? "I'll remember anything that feels wrong."
+                : correct ? null : "I'm back where I started.";
             await _gameFlow.PlayWakeUpAsync(() =>
             {
                 EndNight();
@@ -222,6 +282,7 @@ public sealed class NightLoopController : MonoBehaviour
     {
         _nightIndex = index;
         _nightMessage = message;
+        _thoughtUntil = 0f;
         _visitedRoom = false;
         _replacementSlot = 0;
         _marks.Clear();
@@ -244,7 +305,15 @@ public sealed class NightLoopController : MonoBehaviour
             return;
         }
 
-        var candidates = new List<Anomaly>(_anomalyPool);
+        var candidates = _anomalyPool
+            .Where(entry => entry != null && entry.Enabled && entry.Effect != null)
+            .Select(entry => entry.Effect)
+            .Where(IsAvailableInPool)
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            return;
+        }
         int count = UnityEngine.Random.Range(1, Mathf.Min(limit, candidates.Count) + 1);
         while (_activeAnomalies.Count < count && candidates.Count > 0)
         {
@@ -255,8 +324,7 @@ public sealed class NightLoopController : MonoBehaviour
             candidates.RemoveAt(lastIndex);
 
             AnomalyMarkTarget target = anomaly == null ? null : anomaly.MarkTarget;
-            if (target == null || !target.isActiveAndEnabled || Array.IndexOf(_markTargets, target) < 0 ||
-                _expected.Contains(target) || !anomaly.TryActivate())
+            if (_expected.Contains(target) || !anomaly.TryActivate())
             {
                 continue;
             }
@@ -264,6 +332,19 @@ public sealed class NightLoopController : MonoBehaviour
             _activeAnomalies.Add(anomaly);
             _expected.Add(target);
         }
+    }
+
+    private bool IsAvailableInPool(Anomaly anomaly)
+    {
+        AnomalyMarkTarget target = anomaly.MarkTarget;
+        if (!anomaly.isActiveAndEnabled || target == null || !target.isActiveAndEnabled ||
+            Array.IndexOf(_markTargets, target) < 0)
+        {
+            return false;
+        }
+
+        Room room = target.GetComponentInParent<Room>();
+        return room == null || NightNumber >= room.UnlockNight;
     }
 
     private void EndNight()
@@ -280,14 +361,14 @@ public sealed class NightLoopController : MonoBehaviour
     {
         if (_complete)
         {
-            _status.text = $"{_nights.Length} nights cleared.";
+            _status.text = "The night is over.";
             return;
         }
 
         string status = $"Night {_nightIndex + 1} / {_nights.Length}";
         if (CurrentNight.IsIntroduction)
         {
-            status += "\nLearn what the living room looks like.";
+            status += "\nWhat made that noise?";
         }
         else
         {

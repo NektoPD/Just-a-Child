@@ -21,6 +21,7 @@ namespace UI
         private Image _background;
         private Vector2 _padding;
         private string _currentHint;
+        private bool _pendingHint;
         private float _visibleUntil;
         private string _measuredText;
         private float _measuredMaxWidth;
@@ -46,10 +47,11 @@ namespace UI
             if (_currentHint != hint)
             {
                 _currentHint = hint;
-                _visibleUntil = now + _displaySeconds;
+                _visibleUntil = float.NegativeInfinity;
+                _pendingHint = !string.IsNullOrEmpty(hint);
             }
 
-            if (_playerRenderer == null || _worldCamera == null || string.IsNullOrEmpty(hint) || now >= _visibleUntil)
+            if (_playerRenderer == null || _worldCamera == null || (!_pendingHint && now >= _visibleUntil))
             {
                 SetVisible(false);
                 return;
@@ -64,6 +66,12 @@ namespace UI
             {
                 SetVisible(false);
                 return;
+            }
+
+            if (_pendingHint)
+            {
+                _pendingHint = false;
+                _visibleUntil = now + _displaySeconds;
             }
 
             SetVisible(true);

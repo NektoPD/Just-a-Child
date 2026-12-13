@@ -1,11 +1,21 @@
 using System.Collections.Generic;
+using Cinemachine;
 using UnityEngine;
+using Zenject;
 
 namespace Rooms
 {
     public class RoomManager : MonoBehaviour
     {
         [SerializeField] private List<Room> _rooms = new List<Room>();
+
+        private CinemachineVirtualCamera _camera;
+
+        [Inject]
+        private void Construct(CinemachineVirtualCamera camera)
+        {
+            _camera = camera;
+        }
 
         public IReadOnlyList<Room> Rooms => _rooms;
 
@@ -30,7 +40,19 @@ namespace Rooms
             }
 
             Transform entryPoint = targetEntryPoint != null ? targetEntryPoint : targetRoom.EntryPoint;
-            return player.ApplyTeleport(entryPoint);
+            Vector3 previousPosition = player.transform.position;
+            if (!player.ApplyTeleport(entryPoint))
+            {
+                return false;
+            }
+
+            if (_camera != null)
+            {
+                _camera.OnTargetObjectWarped(player.transform, player.transform.position - previousPosition);
+                _camera.PreviousStateIsValid = false;
+            }
+
+            return true;
         }
     }
 }

@@ -58,7 +58,7 @@ public class Character : MonoBehaviour
                 _rigidbody2D.angularVelocity = 0f;
             }
 
-            await _screenFader.FadeInAsync();
+            await _screenFader.PlayDoorAsync(destroyCancellationToken);
 
             if (this == null || _screenFader == null)
             {
@@ -74,7 +74,7 @@ public class Character : MonoBehaviour
                 CurrentRoom = targetRoom;
             }
 
-            await _screenFader.FadeOutAsync();
+            await _screenFader.RevealRoomAsync().AttachExternalCancellation(destroyCancellationToken);
             return teleported;
         }
         finally
@@ -82,6 +82,11 @@ public class Character : MonoBehaviour
             if (_movementController != null)
             {
                 _movementController.enabled = movementWasEnabled;
+            }
+
+            if (this != null && !destroyCancellationToken.IsCancellationRequested && _screenFader != null)
+            {
+                _screenFader.SetDark(false);
             }
 
             IsTeleporting = false;

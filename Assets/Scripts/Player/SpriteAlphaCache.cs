@@ -94,6 +94,7 @@ namespace Player
             private readonly Vector2 _size;
             private readonly float _pixelsPerUnit;
             private Vector2[] _opaquePoints;
+            private Vector2[] _verticalEdges;
 
             public Mask(Sprite sprite, int width, int height, byte[] alpha, ushort[] triangles)
             {
@@ -141,6 +142,54 @@ namespace Player
                 int x = Mathf.FloorToInt(u * _width);
                 int y = Mathf.FloorToInt(v * _height);
                 return x >= 0 && x < _width && y >= 0 && y < _height && _alpha[y * _width + x] >= 128;
+            }
+
+            public bool TryGetBottomEdge(float localX, bool flipY, out float bottom)
+            {
+                if (_verticalEdges == null)
+                {
+                    CacheVerticalEdges();
+                }
+
+                int column = Mathf.FloorToInt(localX * _pixelsPerUnit + _pivot.x);
+                if (column >= 0 && column < _verticalEdges.Length)
+                {
+                    Vector2 edges = _verticalEdges[column];
+                    bottom = flipY ? -edges.y : edges.x;
+                    return !float.IsPositiveInfinity(bottom);
+                }
+
+                bottom = 0f;
+                return false;
+            }
+
+            private void CacheVerticalEdges()
+            {
+                _verticalEdges = new Vector2[Mathf.CeilToInt(_size.x)];
+                float halfPixel = 0.5f / _pixelsPerUnit;
+                for (int x = 0; x < _verticalEdges.Length; x++)
+                {
+                    float localX = (x + 0.5f - _pivot.x) / _pixelsPerUnit;
+                    float bottom = float.PositiveInfinity;
+                    float top = float.NegativeInfinity;
+                    for (int y = 0; y < _size.y; y++)
+                    {
+                        float localY = (y + 0.5f - _pivot.y) / _pixelsPerUnit;
+                        if (!IsOpaque(new Vector2(localX, localY)))
+                        {
+                            continue;
+                        }
+
+                        if (float.IsPositiveInfinity(bottom))
+                        {
+                            bottom = localY - halfPixel;
+                        }
+
+                        top = localY + halfPixel;
+                    }
+
+                    _verticalEdges[x] = new Vector2(bottom, top);
+                }
             }
 
             public Vector2[] GetOpaquePoints()
